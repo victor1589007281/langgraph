@@ -1,0 +1,70 @@
+version: '3.8'
+
+services:
+  # FastAPI 应用
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: langgraph-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://langgraph:langgraph123@postgres:5432/langgraph
+      - SQLITE_DB_PATH=/app/data/checkpoints.db
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./data:/app/data
+      - ./app:/app/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - langgraph-network
+    restart: unless-stopped
+
+  # PostgreSQL 数据库（用于 Checkpoint）
+  postgres:
+    image: postgres:16-alpine
+    container_name: langgraph-postgres
+    environment:
+      - POSTGRES_USER=langgraph
+      - POSTGRES_PASSWORD=langgraph123
+      - POSTGRES_DB=langgraph
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - langgraph-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langgraph"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis（可选，用于缓存）
+  redis:
+    image: redis:7-alpine
+    container_name: langgraph-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - langgraph-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  langgraph-network:
+    driver: bridge
+
